@@ -1,8 +1,15 @@
 # WAX Master
 
+[![Release](https://img.shields.io/github/v/release/gulkonster/wax-master)](https://github.com/gulkonster/wax-master/releases/latest)
+[![Windows 10 | 11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-0078D6)](#install)
+[![WAX](https://img.shields.io/badge/chain-WAX%20%7C%20Antelope-f89022)](https://wax.io)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 <img src="build/icon.png" alt="WAX Master logo" width="96">
 
-A desktop studio for writing, building, deploying and using smart contracts on WAX and any other Antelope chain. Install it, open it, and build your first contract without Docker and without a terminal.
+A desktop studio for writing, building, deploying and using smart contracts on WAX and any other Antelope chain.
+
+**No Docker. No terminal. Install it, open it, build your first contract.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/help/img/window-dark.png">
@@ -11,9 +18,26 @@ A desktop studio for writing, building, deploying and using smart contracts on W
 
 The window with a project open: the menu bar and the top bar, the file tree with Build and Deploy, the editor, the bottom panel on Output after a build, and the status bar.
 
-Windows 10 22H2 or Windows 11, x64.
+## Try it
 
-## What it does
+- **Download:** `WAX-Master-Setup-<version>.exe` from the [latest release](https://github.com/gulkonster/wax-master/releases/latest) (Windows 10 22H2 or Windows 11, x64).
+- **Your first contract:** after the [first start](#first-start), **New > Hello World**, then **Ctrl+B**.
+
+## What you can do
+
+- Write contracts in a C++ editor with completion, live errors and go to definition.
+- Build with WAX CDT in one click (Ctrl+B), set up by the app itself.
+- Run a private WAX chain on your own PC: accounts with 10,000 WAX, reset anytime.
+- Deploy only what changed, with a RAM estimate.
+- Call any action as a form and browse contract tables.
+- Simulate a transaction before sending it.
+- Keep keys in an encrypted vault; every signature shows the exact transaction first.
+- Manage your account: transfers, RAM, CPU and NET, PowerUp, voting, permissions.
+- Start from example contracts for WAX games: AtomicAssets, NFT staking, blends, token payments, random numbers, Alcor swaps.
+
+**Contents:** [Try it](#try-it) · [What you can do](#what-you-can-do) · [Features in detail](#features-in-detail) · [A look at the program](#a-look-at-the-program) · [Install](#install) · [Verify your download](#verify-your-download) · [First start](#first-start) · [Security limits](#security-limits) · [Build from source](#build-from-source) · [License](#license)
+
+## Features in detail
 
 - **Projects and editor**: contract projects with a C++ editor that understands contract code (completion, live errors, go to definition into the CDT headers, find references, rename, formatting).
 - **Build**: WAX CDT runs in a private Linux environment (WSL) that the app sets up by itself from files inside the installer. One button or Ctrl+B. Errors appear in the editor and in Problems.
@@ -172,4 +196,4 @@ Questions and bug reports: [open an issue](https://github.com/gulkonster/wax-mas
 Pull requests are welcome.
 Like WAX Master? [Sponsor it on GitHub](https://github.com/sponsors/gulkonster).
 
-Built with the help of AI coding tools. Design, decisions and real-device testing by gulkonster.
+Built with the help of AI coding tools. Design, decisions and real-device testing by [gulkonster](https://github.com/gulkonster).
