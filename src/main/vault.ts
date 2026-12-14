@@ -695,28 +695,36 @@ export class Vault {
     }
   }
 
-  private pending: PrivateKey | null = null
+  /** New keys held in memory only, one per slot (the Create Keypair dialog, the Create Account and Change Key forms). */
+  private pending = new Map<string, PrivateKey>()
 
-  /** Creates a new key in memory only (Create dialog); returns its public key. Regenerating replaces it. */
-  newPendingKey(): string {
+  /** Creates a new key in memory only in a slot; returns its public key. Regenerating replaces the slot's key. */
+  newPendingKey(slot = 'create'): string {
     this.requireUnlocked()
-    this.discardPendingKey()
+    this.discardPendingKey(slot)
     const priv = generatePrivateKey()
     const pub = selfTest(priv)
-    this.pending = priv
+    this.pending.set(slot, priv)
     return pub
   }
 
-  discardPendingKey(): void {
-    this.pending?.data.fill(0)
-    this.pending = null
+  /** Drops the key of a slot, or of every slot when none is named. */
+  discardPendingKey(slot?: string): void {
+    if (slot === undefined) {
+      for (const priv of this.pending.values()) priv.data.fill(0)
+      this.pending.clear()
+      return
+    }
+    this.pending.get(slot)?.data.fill(0)
+    this.pending.delete(slot)
   }
 
-  /** Stores the pending key under a label. */
-  savePendingKey(label: string): PublicKeyEntry {
-    if (!this.pending) throw new Error('No new key to save; press Regenerate')
-    const priv = this.pending
-    this.pending = null
+  /** Stores the pending key of a slot under a label; with `expected`, only when it is still that key. */
+  savePendingKey(label: string, slot = 'create', expected?: string): PublicKeyEntry {
+    const priv = this.pending.get(slot)
+    if (!priv) throw new Error('No new key to save; press Regenerate')
+    if (expected !== undefined && selfTest(priv) !== expected) throw new Error('This new key was replaced by another one; press Regenerate')
+    this.pending.delete(slot)
     return this.storeGenerated(priv, label)
   }
 

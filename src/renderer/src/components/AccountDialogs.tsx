@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { PendingKeySlot } from '../../../shared/api'
 import type { InspectedTransaction } from '../../../shared/trace-types'
 import { Modal } from './Modal'
 import { InspectorBody } from './Inspector'
@@ -34,18 +35,108 @@ export function useVaultKeys(): VaultKey[] {
   return keys
 }
 
-export function KeyPicker({ value, onChange, keys }: { value: string; onChange: (v: string) => void; keys: VaultKey[] }): React.JSX.Element {
+/**
+ * A new key for a form, made in memory only; the vault keeps it once the form sends.
+ * Regenerate replaces it, and each press gives a different key.
+ */
+export interface NewKey {
+  /** The public key of the new key ('' while none is made). */
+  pub: string
+  /** Makes another new key and returns its public key ('' when the vault stayed locked or it failed). */
+  make: () => Promise<string>
+  /** Stores the new key in the vault under a label; afterwards it is an ordinary vault key. */
+  save: (label: string) => Promise<void>
+  /** A new key of this form that was dropped (by Regenerate, or when the vault locked): its private part is gone. */
+  isLost: (publicKey: string) => boolean
+  error: string
+}
+
+export function useNewKey(slot: PendingKeySlot): NewKey {
+  const [pub, setPub] = useState('')
+  const [error, setError] = useState('')
+  const lost = useRef(new Set<string>())
+  const unlocked = useStore(vaultStore).unlocked
+  const make = useCallback(async (): Promise<string> => {
+    setError('')
+    try {
+      const p = await withVault(() => window.wax.keys.newPending(slot))
+      setPub((old) => {
+        if (old) lost.current.add(old)
+        return p
+      })
+      return p
+    } catch (e) {
+      if (!isUnlockCancelled(e)) setError(errorText(e))
+      return ''
+    }
+  }, [slot])
+  const save = useCallback(
+    async (label: string): Promise<void> => {
+      await window.wax.keys.savePending(label, slot, pub)
+      setPub('')
+    },
+    [slot, pub]
+  )
+  // Locking the vault drops the key in memory.
+  useEffect(() => {
+    if (!unlocked) {
+      setPub((old) => {
+        if (old) lost.current.add(old)
+        return ''
+      })
+    }
+  }, [unlocked])
+  // A key that was never sent is dropped when the form closes.
+  useEffect(() => () => void window.wax.keys.discardPending(slot).catch(() => undefined), [slot])
+  const isLost = useCallback((k: string) => lost.current.has(k), [])
+  return { pub, make, save, isLost, error }
+}
+
+const NEW_KEY = '__new__'
+
+export function KeyPicker({
+  value,
+  onChange,
+  keys,
+  newKey
+}: {
+  value: string
+  onChange: (v: string) => void
+  keys: VaultKey[]
+  /** When given: the list offers the form's new key and a Regenerate button makes another one. */
+  newKey?: NewKey
+}): React.JSX.Element {
+  const isNew = !!newKey && newKey.pub !== '' && value === newKey.pub
+  const selected = isNew ? NEW_KEY : keys.some((k) => k.publicKey === value) ? value : ''
+  const select = (
+    <select className="select" value={selected} onChange={(e) => onChange(e.target.value === NEW_KEY ? (newKey?.pub ?? '') : e.target.value)}>
+      <option value="">(paste a public key)</option>
+      {newKey?.pub && <option value={NEW_KEY}>New key - {newKey.pub.slice(0, 18)}… (stored in the vault when sent)</option>}
+      {keys.map((k) => (
+        <option key={k.id} value={k.publicKey}>
+          {k.label || 'unlabelled'} - {k.publicKey.slice(0, 18)}…
+        </option>
+      ))}
+    </select>
+  )
   return (
     <div className="key-picker">
-      <select className="select" value={keys.some((k) => k.publicKey === value) ? value : ''} onChange={(e) => onChange(e.target.value)}>
-        <option value="">(paste a public key)</option>
-        {keys.map((k) => (
-          <option key={k.id} value={k.publicKey}>
-            {k.label || 'unlabelled'} - {k.publicKey.slice(0, 18)}…
-          </option>
-        ))}
-      </select>
+      {newKey ? (
+        <div className="key-picker-row">
+          {select}
+          <button type="button" className="btn" title="Make a different new key" onClick={() => void newKey.make().then((p) => p && onChange(p))}>
+            Regenerate
+          </button>
+        </div>
+      ) : (
+        select
+      )}
       <input className="input mono" value={value} onChange={(e) => onChange(e.target.value.trim())} placeholder="PUB_K1_... or EOS..." />
+      {isNew && <div className="hint">A new key made for this form; it is stored in the vault when this is sent.</div>}
+      {newKey && value !== '' && newKey.isLost(value) && (
+        <div className="acct-note bad">This new key was dropped (Regenerate or the vault locked) and its private key is gone: press Regenerate.</div>
+      )}
+      {newKey?.error && <div className="acct-note bad">{newKey.error}</div>}
     </div>
   )
 }
@@ -73,6 +164,10 @@ export function useCreateAccountForm(initialCreator = '', initialName = ''): {
   const [name, setName] = useState(initialName)
   const [ownerKey, setOwnerKey] = useState('')
   const [activeKey, setActiveKey] = useState('')
+  // Every new account gets its own new owner key and active key; Regenerate gives others.
+  const newOwner = useNewKey('account-owner')
+  const newActive = useNewKey('account-active')
+  const unlocked = useStore(vaultStore).unlocked
   const [ram, setRam] = useState(4096)
   const [cpu, setCpu] = useState(zero)
   const [netStake, setNetStake] = useState(zero)
@@ -96,12 +191,21 @@ export function useCreateAccountForm(initialCreator = '', initialName = ''): {
     }
   }
 
+  const makeOwner = newOwner.make
+  const makeActive = newActive.make
+  const freshKeys = useCallback(async (): Promise<void> => {
+    const o = await makeOwner()
+    if (o) setOwnerKey(o)
+    const a = await makeActive()
+    if (a) setActiveKey(a)
+  }, [makeOwner, makeActive])
+  // New keys are made at once when the vault is open; with a locked vault Regenerate asks for the password.
+  const madeFirst = useRef(false)
   useEffect(() => {
-    if (keys.length && !ownerKey) {
-      setOwnerKey(keys[0].publicKey)
-      setActiveKey(keys[0].publicKey)
-    }
-  }, [keys, ownerKey])
+    if (madeFirst.current || !unlocked) return
+    madeFirst.current = true
+    if (!ownerKey && !activeKey) void freshKeys()
+  }, [unlocked, ownerKey, activeKey, freshKeys])
 
   // A bare number is an amount of the network's core token, as in the Transfer form.
   const cpuQuantity = stakeQuantity(cpu, prec, sym)
@@ -109,7 +213,17 @@ export function useCreateAccountForm(initialCreator = '', initialName = ''): {
   const cpuProblem = stakeProblem(cpu, prec, sym)
   const netProblem = stakeProblem(netStake, prec, sym)
   const ok =
-    NAME.test(creator) && NAME.test(name) && NAME.test(creatorPerm) && !!ownerKey && !!activeKey && free !== 'taken' && name !== created && !!cpuQuantity && !!netQuantity
+    NAME.test(creator) &&
+    NAME.test(name) &&
+    NAME.test(creatorPerm) &&
+    !!ownerKey &&
+    !!activeKey &&
+    !newOwner.isLost(ownerKey) &&
+    !newActive.isLost(activeKey) &&
+    free !== 'taken' &&
+    name !== created &&
+    !!cpuQuantity &&
+    !!netQuantity
   // The same list the pickers use: the permissions of the creator the vault can sign for.
   const { list } = usePickList()
   const creatorEntry = list?.entries.find((e) => e.account === creator)
@@ -121,9 +235,17 @@ export function useCreateAccountForm(initialCreator = '', initialName = ''): {
 
   const create = async (): Promise<void> => {
     if (!cpuQuantity || !netQuantity) return
+    setLine(null)
+    // New keys go into the vault before the account is created, so their private parts are never lost.
+    try {
+      if (newOwner.pub && ownerKey === newOwner.pub) await withVault(() => newOwner.save(`${name} owner`))
+      if (newActive.pub && activeKey === newActive.pub) await withVault(() => newActive.save(`${name} active`))
+    } catch (e) {
+      setLine(isUnlockCancelled(e) ? { kind: 'note', text: CANCELLED_NOT_SENT } : { kind: 'error', text: errorText(e) })
+      return
+    }
     if (!(await noBackup.gate([ownerKey, activeKey]))) return
     setBusy(true)
-    setLine(null)
     try {
       const r = await withVault(() =>
         window.wax.accounts.create({
@@ -146,6 +268,8 @@ export function useCreateAccountForm(initialCreator = '', initialName = ''): {
         // The node may not have the new account yet: its page reads it again a few times.
         markNewAccount(name)
         emit('open-account-page', name)
+        // The next account gets new keys of its own.
+        void freshKeys()
       } else {
         // A cancel is a neutral note; a refusal is explained once, by the inspector below when it has the text.
         if (r.status === 'failed' && r.trace) setTrace(r.trace)
@@ -192,15 +316,15 @@ export function useCreateAccountForm(initialCreator = '', initialName = ''): {
       </div>
       <div className="field">
         <label>Owner key</label>
-        <KeyPicker value={ownerKey} onChange={setOwnerKey} keys={keys} />
+        <KeyPicker value={ownerKey} onChange={setOwnerKey} keys={keys} newKey={newOwner} />
         <NoBackupLine publicKey={ownerKey} />
       </div>
       <div className="field">
         <label>Active key</label>
-        <KeyPicker value={activeKey} onChange={setActiveKey} keys={keys} />
+        <KeyPicker value={activeKey} onChange={setActiveKey} keys={keys} newKey={newActive} />
         {activeKey !== ownerKey && <NoBackupLine publicKey={activeKey} />}
         <div className="hint">
-          A new key is created in Manage Keypairs; it then appears in both lists.{' '}
+          Each new account gets its own new owner key and active key; Regenerate makes others, or pick a key of the vault.{' '}
           <button type="button" className="btn subtle sm" onClick={() => emit('open-keys', null)}>
             Manage Keypairs
           </button>
@@ -291,6 +415,16 @@ export function ChangeKeyDialog({
   const [start] = useState(() => changeKeyDefaults(permission, signOptions, (p) => canSign.includes(p), currentKeys, vaultKeys))
   const [oldKey, setOldKey] = useState(start.oldKey)
   const [newKey, setNewKey] = useState('')
+  const made = useNewKey('change-key')
+  const makeKey = made.make
+  const unlocked = useStore(vaultStore).unlocked
+  // A new key is made at once when the vault is open; Regenerate makes another.
+  const madeFirst = useRef(false)
+  useEffect(() => {
+    if (madeFirst.current || !unlocked) return
+    madeFirst.current = true
+    void makeKey().then((p) => p && setNewKey((cur) => cur || p))
+  }, [unlocked, makeKey])
   const [signWith, setSignWith] = useState(start.signWith)
   const [busy, setBusy] = useState(false)
   const [changed, setChanged] = useState(false)
@@ -298,9 +432,18 @@ export function ChangeKeyDialog({
   const [trace, setTrace] = useState<InspectedTransaction | null>(null)
   const noBackup = useNoBackupGate()
   const change = async (): Promise<void> => {
+    setLine(null)
+    // A new key goes into the vault before the change is sent, so its private part is never lost.
+    if (made.pub && newKey === made.pub) {
+      try {
+        await withVault(() => made.save(`${account} ${permission}`))
+      } catch (e) {
+        setLine(isUnlockCancelled(e) ? { kind: 'note', text: CANCELLED_NOT_SENT } : { kind: 'error', text: errorText(e) })
+        return
+      }
+    }
     if (!(await noBackup.gate([newKey]))) return
     setBusy(true)
-    setLine(null)
     try {
       const r = await withVault(() => window.wax.accounts.changeKey({ account, permission, oldKey, newKey, signWith }))
       if (r.status === 'sent') {
@@ -341,7 +484,7 @@ export function ChangeKeyDialog({
           <button className="btn" disabled={busy} onClick={onClose}>
             Close
           </button>
-          <button className="btn danger" disabled={!newKey || !oldKey || busy || changed} onClick={() => void change()}>
+          <button className="btn danger" disabled={!newKey || !oldKey || busy || changed || made.isLost(newKey)} onClick={() => void change()}>
             {busy ? <Busy text="Waiting for confirmation..." /> : 'Change key'}
           </button>
         </>
@@ -364,8 +507,11 @@ export function ChangeKeyDialog({
       </div>
       <div className="field">
         <label>New key</label>
-        <KeyPicker value={newKey} onChange={setNewKey} keys={keys} />
-        <div className="hint">Make sure the new key's private part is in the vault or backed up; otherwise you lose control of this permission.</div>
+        <KeyPicker value={newKey} onChange={setNewKey} keys={keys} newKey={made} />
+        <div className="hint">
+          A new key is made for this change; Regenerate makes another. A key of your own must have its private part in the vault or backed up;
+          otherwise you lose control of this permission.
+        </div>
         <NoBackupLine publicKey={newKey} />
       </div>
       <div className="field">
@@ -379,6 +525,17 @@ export function ChangeKeyDialog({
           ))}
         </select>
       </div>
+      {changed && (
+        <div className="acct-note good">
+          The new key is stored in the vault and now signs for {account}@{permission}. The old key <span className="mono">{oldKey}</span> is no
+          longer used by it{vaultKeys.includes(oldKey) ? '; it stays in the vault, marked as not used, until you delete it' : ''}.{' '}
+          {vaultKeys.includes(oldKey) && (
+            <button type="button" className="btn subtle sm" onClick={() => emit('open-keys', null)}>
+              Manage Keypairs
+            </button>
+          )}
+        </div>
+      )}
       {line && <div className={formLineClass(line)}>{line.text}</div>}
       {trace && <InspectorBody t={trace} />}
       {noBackup.element}

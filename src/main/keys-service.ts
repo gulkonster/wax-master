@@ -109,6 +109,14 @@ function startAutoLock(): void {
 
 // Clipboard: a copied private key or recovery code is cleared after 30 seconds
 // if it is still there, and at quit when the 30 seconds have not passed yet.
+/** The slots a new key can wait in before it is saved: Create Keypair, the Create Account form and Change Key. */
+const PENDING_SLOTS = ['create', 'account-owner', 'account-active', 'change-key'] as const
+function pendingSlot(slot: unknown): string {
+  if (slot === undefined || slot === null) return 'create'
+  if (typeof slot === 'string' && (PENDING_SLOTS as readonly string[]).includes(slot)) return slot
+  throw new Error('Unknown new key slot')
+}
+
 let pendingSecret: string | null = null
 
 function copySecretBriefly(text: string): void {
@@ -289,9 +297,11 @@ export function registerKeys(getWindow: () => BrowserWindow | null): void {
     return status()
   })
   handle('keys:list', () => vault().list())
-  handle('keys:newPending', () => vault().newPendingKey())
-  handle('keys:savePending', (_e, label) => vault().savePendingKey(str(label, 'label', 64)))
-  handle('keys:discardPending', () => vault().discardPendingKey())
+  handle('keys:newPending', (_e, slot) => vault().newPendingKey(pendingSlot(slot)))
+  handle('keys:savePending', (_e, label, slot, expected) =>
+    vault().savePendingKey(str(label, 'label', 64), pendingSlot(slot), expected === undefined ? undefined : str(expected, 'publicKey', 200))
+  )
+  handle('keys:discardPending', (_e, slot) => vault().discardPendingKey(pendingSlot(slot)))
   handle('keys:import', (_e, key, label) => vault().addKey(str(key, 'privateKey', 200), str(label, 'label', 64)))
   handle('keys:setLabel', (_e, id, label) => vault().setLabel(str(id, 'id', 64), str(label, 'label', 64)))
   // E73: with the setting on, the typed word `delete` is the confirmation (nothing else is asked);

@@ -292,3 +292,29 @@ describe('listeners hear about key changes', () => {
     expect(counts).toEqual([4])
   }, 30000)
 })
+
+describe('new keys of forms wait in slots of their own', () => {
+  it('each slot holds its own key, Regenerate gives another, and a key is saved only when it is still the expected one', async () => {
+    const { v } = newVault()
+    await v.create(PW)
+    const owner = v.newPendingKey('account-owner')
+    const active = v.newPendingKey('account-active')
+    expect(owner).not.toBe(active)
+    const again = v.newPendingKey('account-owner')
+    expect(again).not.toBe(owner)
+    // The replaced key cannot be saved under its old public key.
+    expect(() => v.savePendingKey('x owner', 'account-owner', owner)).toThrow(/replaced/)
+    expect(v.savePendingKey('x owner', 'account-owner', again).publicKey).toBe(again)
+    expect(v.savePendingKey('x active', 'account-active', active).publicKey).toBe(active)
+    expect(v.list().map((k) => k.publicKey)).toEqual([again, active])
+    // Two accounts made one after the other get different keys.
+    const next = v.newPendingKey('account-owner')
+    expect([again, active]).not.toContain(next)
+    // Locking drops every slot.
+    v.newPendingKey('change-key')
+    v.lock()
+    await v.unlock(PW)
+    expect(() => v.savePendingKey('y', 'account-owner')).toThrow(/Regenerate/)
+    expect(() => v.savePendingKey('y', 'change-key')).toThrow(/Regenerate/)
+  }, 30000)
+})

@@ -157,6 +157,8 @@ export function KeysDialog({ onClose, filterAccount }: { onClose: () => void; fi
   const net = useStore(networkStore).current
   const [keys, setKeys] = useState<KeyEntry[]>([])
   const [accounts, setAccounts] = useState<KeyAccount[]>([])
+  // Whether the accounts of the keys were read from the network (a key with none is then marked as not used).
+  const [accountsRead, setAccountsRead] = useState(false)
   const [mode, setMode] = useState<null | 'create' | 'import' | 'import-vault' | 'backup-all' | VaultAction>(null)
   const [error, setError] = useState('')
   const [deleting, setDeleting] = useState<KeyEntry | null>(null)
@@ -170,8 +172,14 @@ export function KeysDialog({ onClose, filterAccount }: { onClose: () => void; fi
       if (list.length) {
         window.wax.keys
           .accounts(list.map((k) => k.publicKey))
-          .then(setAccounts)
-          .catch(() => setAccounts([]))
+          .then((a) => {
+            setAccounts(a)
+            setAccountsRead(true)
+          })
+          .catch(() => {
+            setAccounts([])
+            setAccountsRead(false)
+          })
       } else setAccounts([])
     } catch (e) {
       setError(errorText(e))
@@ -327,6 +335,11 @@ export function KeysDialog({ onClose, filterAccount }: { onClose: () => void; fi
                       {k.backup === 'none' && (
                         <span className="badge warn" title={backupText(k)}>
                           No backup
+                        </span>
+                      )}
+                      {accountsRead && own.length === 0 && (
+                        <span className="badge" title={`No account on ${netName} uses this key (for example after its key was changed). Delete it from the menu when you no longer need it.`}>
+                          Not used on {netName}
                         </span>
                       )}
                     </div>

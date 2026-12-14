@@ -15,6 +15,9 @@ import type { LocalAccountInput, LocalChainApi, LocalTokensInput } from './local
 /** How a vault key can be had back without the vault: none, a text file, shown once, brought by the user, in an exported vault. */
 export type KeyBackupState = 'none' | 'file' | 'shown' | 'imported' | 'vault-export'
 
+/** Where a new, not yet saved key waits: Create Keypair, the Create Account form, Change Key. */
+export type PendingKeySlot = 'create' | 'account-owner' | 'account-active' | 'change-key'
+
 export interface VaultKeyEntry {
   id: string
   label: string
@@ -581,9 +584,11 @@ export interface WaxApi {
     unlock(password: string): Promise<VaultStatus>
     lock(): Promise<VaultStatus>
     list(): Promise<VaultKeyEntry[]>
-    newPending(): Promise<string>
-    savePending(label: string): Promise<VaultKeyEntry>
-    discardPending(): Promise<void>
+    /** A new key held in memory in a slot ('create' when none is given); returns its public key. */
+    newPending(slot?: PendingKeySlot): Promise<string>
+    /** With `expected`, saves only when the slot still holds that public key. */
+    savePending(label: string, slot?: PendingKeySlot, expected?: string): Promise<VaultKeyEntry>
+    discardPending(slot?: PendingKeySlot): Promise<void>
     import(privateKey: string, label: string): Promise<VaultKeyEntry>
     setLabel(id: string, label: string): Promise<void>
     /** Deletes a key; `typed` is the word `delete` when Settings asks for a typed word (E73), otherwise the main process asks. */
