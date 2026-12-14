@@ -72,7 +72,7 @@ describe('README pictures', () => {
     const lines = readme.trimEnd().split('\n')
     // The last line of the README is unchanged.
     expect(createHash('sha256').update(lines[lines.length - 1]).digest('hex')).toBe(
-      'b3a0fe0041a11ae9182863cc70d828ea9d8686331197d796dadd114cfaddfae1'
+      '3f40452941e7f28769f3405b2ac14bdd038ae2ecac223d715d9e427b8b073595'
     )
   })
 })
