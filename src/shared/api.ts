@@ -16,7 +16,7 @@ import type { LocalAccountInput, LocalChainApi, LocalTokensInput } from './local
 export type KeyBackupState = 'none' | 'file' | 'shown' | 'imported' | 'vault-export'
 
 /** Where a new, not yet saved key waits: Create Keypair, the Create Account form, Change Key. */
-export type PendingKeySlot = 'create' | 'account-owner' | 'account-active' | 'change-key'
+export type PendingKeySlot = 'create' | 'account-owner' | 'account-active' | 'change-key' | 'local-account'
 
 export interface VaultKeyEntry {
   id: string

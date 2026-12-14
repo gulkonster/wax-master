@@ -109,8 +109,8 @@ function startAutoLock(): void {
 
 // Clipboard: a copied private key or recovery code is cleared after 30 seconds
 // if it is still there, and at quit when the 30 seconds have not passed yet.
-/** The slots a new key can wait in before it is saved: Create Keypair, the Create Account form and Change Key. */
-const PENDING_SLOTS = ['create', 'account-owner', 'account-active', 'change-key'] as const
+/** The slots a new key can wait in before it is saved: Create Keypair, the Create Account form, Change Key and the local chain's New account. */
+const PENDING_SLOTS = ['create', 'account-owner', 'account-active', 'change-key', 'local-account'] as const
 function pendingSlot(slot: unknown): string {
   if (slot === undefined || slot === null) return 'create'
   if (typeof slot === 'string' && (PENDING_SLOTS as readonly string[]).includes(slot)) return slot

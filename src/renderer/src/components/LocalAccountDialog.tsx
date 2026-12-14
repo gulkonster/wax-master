@@ -1,15 +1,18 @@
 // Network > Local Chain > New account: the local chain's own `eosio` account creates
-// the account with 1 MiB of RAM, 100 WAX CPU and 100 WAX NET staked to it and 10,000 WAX. The user picks one
-// key of the vault for owner and active; only its public form is used, so the vault need not be unlocked.
+// the account with 1 MiB of RAM, 100 WAX CPU and 100 WAX NET staked to it and 10,000 WAX. Every new account
+// gets a new key for owner and active (Regenerate makes another), stored in the vault before it is created;
+// a key of the vault can be picked instead.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Modal } from './Modal'
 import { errorText, toast } from '../lib/toast'
 import { networkStore, refreshNetworks, selectNetwork } from '../lib/networks'
 import { useStore } from '../lib/stores'
 import { emit } from '../lib/bus'
 import { markNewAccount } from '../pages/account/wallet-form'
-import { useVaultKeys } from './AccountDialogs'
+import { KeyPicker, useNewKey, useVaultKeys } from './AccountDialogs'
+import { vaultStore, withVault } from '../lib/vault'
+import { isUnlockCancelled } from '../../../shared/vault-locked'
 import { NoBackupLine } from './BackupWarning'
 import { LOCAL_CHAIN_NETWORK_ID } from '../../../shared/local-chain'
 import { Busy } from './Busy'
@@ -35,9 +38,16 @@ export function LocalAccountDialog({ onClose }: { onClose: () => void }): React.
     return window.wax.localChain.onStatus((s) => setRunning(s.phase === 'running'))
   }, [])
 
+  const made = useNewKey('local-account')
+  const makeKey = made.make
+  const unlocked = useStore(vaultStore).unlocked
+  // A new key is made at once when the vault is open; with a locked vault Regenerate asks for the password.
+  const madeFirst = useRef(false)
   useEffect(() => {
-    if (keys.length && !keys.some((k) => k.publicKey === key)) setKey(keys[0].publicKey)
-  }, [keys, key])
+    if (madeFirst.current || !unlocked) return
+    madeFirst.current = true
+    void makeKey().then((p) => p && setKey((cur) => cur || p))
+  }, [unlocked, makeKey])
 
   const nameOk = NAME.test(name)
   const checkFree = async (n: string): Promise<void> => {
@@ -58,11 +68,20 @@ export function LocalAccountDialog({ onClose }: { onClose: () => void }): React.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running, name])
 
-  const ok = !!running && nameOk && !!key && free !== 'taken' && free !== 'checking'
+  const ok = !!running && nameOk && !!key && !made.isLost(key) && free !== 'taken' && free !== 'checking'
 
   const create = async (): Promise<void> => {
-    setBusy(true)
     setError('')
+    // A new key goes into the vault before the account is created, so its private part is never lost.
+    if (made.pub && key === made.pub) {
+      try {
+        await withVault(() => made.save(`${name} (local)`))
+      } catch (e) {
+        if (!isUnlockCancelled(e)) setError(errorText(e))
+        return
+      }
+    }
+    setBusy(true)
     try {
       const r = await window.wax.localChain.createAccount({ name, publicKey: key })
       toast('Account created', `${r.account} on Local chain with 10,000 WAX.`, 'success')
@@ -123,17 +142,10 @@ export function LocalAccountDialog({ onClose }: { onClose: () => void }): React.
       </div>
       <div className="field">
         <label>Key (owner and active)</label>
-        <select className="select" value={key} disabled={busy || keys.length === 0} onChange={(e) => setKey(e.target.value)}>
-          {keys.length === 0 && <option value="">(the vault has no key)</option>}
-          {keys.map((k) => (
-            <option key={k.id} value={k.publicKey}>
-              {k.label || 'unlabelled'} - {k.publicKey.slice(0, 18)}…
-            </option>
-          ))}
-        </select>
+        <KeyPicker value={key} onChange={setKey} keys={keys} newKey={made} />
         <NoBackupLine publicKey={key} />
         <div className="hint">
-          A new key is created in Manage Keypairs; it then appears in the list.{' '}
+          Each new account gets a new key of its own; Regenerate makes another, or pick a key of the vault.{' '}
           <button type="button" className="btn subtle sm" onClick={() => emit('open-keys', null)}>
             Manage Keypairs
           </button>
